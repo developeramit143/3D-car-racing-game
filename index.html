@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>3D Bike Road Game - Optimized</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- मॉडर्न फॉन्ट जोड़ें -->
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body, html {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #000;
+      font-family: 'Roboto', sans-serif;
+    }
+    canvas { display: block; }
+    
+    /* Screen Containers */
+    #startScreen, #gameOverScreen {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.85);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      text-align: center;
+      padding: 20px;
+    }
+    
+    /* Button Style */
+    .btn {
+      margin-top: 20px;
+      padding: 12px 25px;
+      border: 2px solid #fff;
+      background: transparent;
+      color: #fff;
+      font-size: 18px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      outline: none;
+    }
+    .btn:hover {
+      background: #fff;
+      color: #000;
+      transform: scale(1.05);
+    }
+    .btn:active {
+      transform: scale(0.95);
+    }
+    
+    /* Scoreboard */
+    #scoreboard {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.6);
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-size: 18px;
+      z-index: 5;
+    }
+    
+    /* Mobile Controls */
+    .mobile-controls {
+      position: absolute;
+      bottom: 80px;
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      padding: 0 20px;
+      z-index: 5;
+    }
+    .mobile-btn {
+      padding: 15px;
+      background: transparent;
+      border: 2px solid #fff;
+      color: #fff;
+      font-size: 24px;
+      border-radius: 50%;
+      cursor: pointer;
+      width: 60px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.3s ease, background 0.3s ease;
+    }
+    .mobile-btn:hover {
+      background: #fff;
+      color: #000;
+      transform: scale(1.05);
+    }
+    .mobile-btn:active {
+      transform: scale(0.9);
+      box-shadow: 0 0 10px #fff;
+    }
+    
+    /* Countdown Style */
+    #countdown {
+      font-size: 80px;
+      font-weight: bold;
+      animation: countdownAnim 1s linear;
+    }
+    @keyframes countdownAnim {
+      0% { transform: scale(1.5); opacity: 0; }
+      50% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.5); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Start Screen -->
+  <div id="startScreen">
+    <h1>3D Bike Game</h1>
+    <button class="btn" onclick="startCountdown()">Start Game</button>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="gameOverScreen" style="display:none;">
+    <h2>Game Over</h2>
+    <p>Your Score: <span id="finalScore">0</span></p>
+    <button class="btn" onclick="resetGame()">Play Again</button>
+  </div>
+
+  <!-- Scoreboard -->
+  <div id="scoreboard" style="display:none;">Score: <span id="score">0</span></div>
+
+  <!-- Mobile Controls -->
+  <div class="mobile-controls">
+    <button class="mobile-btn" id="leftBtn">&#8592;</button>
+    <button class="mobile-btn" id="rightBtn">&#8594;</button>
+  </div>
+
+  <!-- Countdown Display -->
+  <div id="countdown" style="display:none; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); color:white; z-index:9;"></div>
+
+  <!-- Three.js Library -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js"></script>
+  <script>
+    let scene, camera, renderer, bike, clock;
+    let score = 0, gameStarted = false;
+    let moveLeft = false, moveRight = false;
+    let animationId;
+    const obstacles = [];
+
+    // एक बार ही इनिशियलाइज़ेशन करने के लिए
+    function initScene() {
+      // Scene & Camera
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x87CEEB); // Sky Blue
+      camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(0, 5, 10);
+
+      // Renderer (अगर पहले से नहीं है तो जोड़ें)
+      if (!renderer) {
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+      }
+
+      // Lighting
+      const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+      scene.add(ambient);
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+      dirLight.position.set(0, 10, 10);
+      scene.add(dirLight);
+
+      // Ground & Road
+      const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xA0522D });
+      const groundLeft = new THREE.Mesh(new THREE.PlaneGeometry(50, 500), groundMaterial);
+      groundLeft.rotation.x = -Math.PI / 2;
+      groundLeft.position.set(-30, 0, -250);
+      scene.add(groundLeft);
+
+      const groundRight = new THREE.Mesh(new THREE.PlaneGeometry(50, 500), groundMaterial);
+      groundRight.rotation.x = -Math.PI / 2;
+      groundRight.position.set(30, 0, -250);
+      scene.add(groundRight);
+
+      const road = new THREE.Mesh(new THREE.PlaneGeometry(10, 500), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+      road.rotation.x = -Math.PI / 2;
+      road.position.z = -250;
+      scene.add(road);
+
+      // Dash Lines on Road
+      for (let i = -50; i > -500; i -= 10) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 2), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(0, 0.01, i);
+        scene.add(dash);
+      }
+
+      // Bike
+      bike = createBike();
+      bike.position.set(0, 0, 0);
+      scene.add(bike);
+
+      // Spotlight on Bike
+      const spotLight = new THREE.SpotLight(0xffffff, 1);
+      spotLight.position.set(0, 10, 5);
+      spotLight.target = bike;
+      scene.add(spotLight);
+      scene.add(spotLight.target);
+
+      // Add Trees, Buildings & Obstacles
+      for (let i = 0; i < 25; i++) {
+        const treeLeft = createTree();
+        treeLeft.position.set(-6, 0, -i * 20);
+        scene.add(treeLeft);
+
+        const treeRight = createTree();
+        treeRight.position.set(6, 0, -i * 20);
+        scene.add(treeRight);
+
+        const buildingLeft = createBuilding();
+        buildingLeft.position.set(-9, buildingLeft.geometry ? buildingLeft.geometry.parameters.height / 2 : 5, -i * 20 + 10);
+        scene.add(buildingLeft);
+
+        const buildingRight = createBuilding();
+        buildingRight.position.set(9, buildingRight.geometry ? buildingRight.geometry.parameters.height / 2 : 5, -i * 20 + 10);
+        scene.add(buildingRight);
+      }
+
+      // Obstacles (केवल एक बार बनाएँ)
+      if (obstacles.length === 0) {
+        const types = ['box', 'cylinder', 'cone'];
+        for (let i = 0; i < 20; i++) {
+          const type = types[Math.floor(Math.random() * types.length)];
+          let geo;
+          if (type === 'box') geo = new THREE.BoxGeometry(1, 1, 1);
+          if (type === 'cylinder') geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
+          if (type === 'cone') geo = new THREE.ConeGeometry(0.5, 1, 16);
+          const mat = new THREE.MeshStandardMaterial({ color: Math.random() * 0xffffff });
+          const obs = new THREE.Mesh(geo, mat);
+          obs.position.set((Math.random() - 0.5) * 8, 0.5, -Math.random() * 400 - 20);
+          scene.add(obs);
+          obstacles.push(obs);
+        }
+      }
+
+      // Initialize Clock for Delta Time
+      clock = new THREE.Clock();
+
+      // Handle Window Resize
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    // Bike Model Creation
+    function createBike() {
+      const bikeGroup = new THREE.Group();
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff2d00, metalness: 0.6, roughness: 0.3 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 2.5), bodyMat);
+      body.position.y = 0.6;
+      bikeGroup.add(body);
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.8), new THREE.MeshStandardMaterial({ color: 0x333333 }));
+      seat.position.set(0, 0.85, -0.2);
+      bikeGroup.add(seat);
+
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0xeeeeee }));
+      handle.position.set(0, 0.9, 1.2);
+      bikeGroup.add(handle);
+
+      const wheelGeo = new THREE.TorusGeometry(0.4, 0.08, 16, 100);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+      const frontWheel = new THREE.Mesh(wheelGeo, wheelMat);
+      frontWheel.rotation.x = Math.PI / 2;
+      frontWheel.position.set(0, 0.4, 1.2);
+      bikeGroup.add(frontWheel);
+
+      const backWheel = frontWheel.clone();
+      backWheel.position.z = -1.2;
+      bikeGroup.add(backWheel);
+
+      return bikeGroup;
+    }
+
+    // Tree Model Creation
+    function createTree() {
+      const tree = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2), new THREE.MeshStandardMaterial({ color: 0x8B4513 }));
+      trunk.position.y = 1;
+      const leaves = new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshStandardMaterial({ color: 0x228B22 }));
+      leaves.position.y = 3;
+      tree.add(trunk);
+      tree.add(leaves);
+      return tree;
+    }
+
+    // Building Model Creation
+    function createBuilding() {
+      const height = Math.random() * 5 + 5;
+      const building = new THREE.Mesh(new THREE.BoxGeometry(3, height, 3), new THREE.MeshStandardMaterial({ color: 0x888888 }));
+      building.position.y = height / 2;
+      return building;
+    }
+
+    // गेम स्टार्ट करने के लिए काउंटडाउन और गेम लॉजिक
+    function startCountdown() {
+      let count = 3;
+      const countdown = document.getElementById('countdown');
+      countdown.style.display = 'block';
+      countdown.innerText = count;
+      const interval = setInterval(() => {
+        count--;
+        countdown.innerText = count;
+        countdown.style.animation = 'none';
+        countdown.offsetHeight;
+        countdown.style.animation = 'countdownAnim 1s linear';
+        if (count <= 0) {
+          clearInterval(interval);
+          countdown.style.display = 'none';
+          // यदि पहली बार इनिशियलाइज़ नहीं किया तो करें
+          if (!scene) {
+            initScene();
+          }
+          startGame();
+        }
+      }, 1000);
+    }
+
+    // गेम शुरू करें
+    function startGame() {
+      document.getElementById("startScreen").style.display = "none";
+      document.getElementById("scoreboard").style.display = "block";
+      gameStarted = true;
+      // रिसेट करें स्कोर और बाइक व ऑब्जेक्ट्स की पोजीशन
+      resetPositions();
+      // अगर पहले से एनिमेशन रन नहीं हो रहा तो शुरू करें
+      if (!animationId) {
+        animate();
+      }
+    }
+
+    // गेम रीसेट के लिए, सिर्फ पोजीशन रीसेट करें
+    function resetPositions() {
+      score = 0;
+      document.getElementById("score").innerText = score;
+      bike.position.set(0, 0, 0);
+      obstacles.forEach(obs => {
+        obs.position.z = -Math.random() * 400 - 20;
+        obs.position.x = (Math.random() - 0.5) * 8;
+      });
+    }
+
+    // Animation Loop with Delta Time for smoother movement
+    function animate() {
+      animationId = requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+
+      if (gameStarted) {
+        // बाइक की फॉरवर्ड गति
+        bike.position.z -= 0.2 * delta * 60;
+
+        // लेटरल मूवमेंट
+        if (moveLeft && bike.position.x > -4) {
+          bike.position.x -= 0.1 * delta * 60;
+          bike.rotation.y = 0.2;
+        } else if (moveRight && bike.position.x < 4) {
+          bike.position.x += 0.1 * delta * 60;
+          bike.rotation.y = -0.2;
+        } else {
+          bike.rotation.y = 0;
+        }
+
+        // कैमरा को बाइक के पीछे फॉलो करना
+        camera.position.z = bike.position.z + 10;
+        camera.lookAt(bike.position);
+
+        // प्रत्येक ऑब्जेक्ट के लिए, टकराव की जांच और रीसेट
+        obstacles.forEach(obs => {
+          if (bike.position.distanceTo(obs.position) < 1.2) {
+            gameOver();
+          }
+          if (obs.position.z > bike.position.z + 5) {
+            obs.position.z = -Math.random() * 400 - 20;
+            obs.position.x = (Math.random() - 0.5) * 8;
+            score++;
+            document.getElementById("score").innerText = score;
+          }
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // गेम ओवर होने पर
+    function gameOver() {
+      gameStarted = false;
+      document.getElementById("finalScore").innerText = score;
+      document.getElementById("gameOverScreen").style.display = "flex";
+    }
+
+    // गेम रीसेट (प्ले अगेन)
+    function resetGame() {
+      document.getElementById("gameOverScreen").style.display = "none";
+      gameStarted = true;
+      resetPositions();
+    }
+
+    // कीबोर्ड कंट्रोल्स
+    window.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft') moveLeft = true;
+      if (e.key === 'ArrowRight') moveRight = true;
+    });
+    window.addEventListener('keyup', e => {
+      if (e.key === 'ArrowLeft') moveLeft = false;
+      if (e.key === 'ArrowRight') moveRight = false;
+    });
+
+    // मोबाइल टच कंट्रोल्स
+    document.getElementById('leftBtn').addEventListener('touchstart', e => {
+      e.preventDefault();
+      moveLeft = true;
+    });
+    document.getElementById('leftBtn').addEventListener('touchend', e => {
+      e.preventDefault();
+      moveLeft = false;
+    });
+    document.getElementById('rightBtn').addEventListener('touchstart', e => {
+      e.preventDefault();
+      moveRight = true;
+    });
+    document.getElementById('rightBtn').addEventListener('touchend', e => {
+      e.preventDefault();
+      moveRight = false;
+    });
+  </script>
+</body>
+</html>
+<!-- Bottom fixed ad container -->
+<div id="bottom-ad" style="
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 320px;
+  height: 50px;
+  z-index: 9999;
+  background: #fff;
+  border-radius: 8px 8px 0 0;
+  box-shadow: 0 -2px 6px rgba(0,0,0,0.3);
+">
+  <script type="text/javascript">
+    atOptions = {
+      'key' : '0d8a83165fecf6fd8bc6f483df0948aa',
+      'format' : 'iframe',
+      'height' : 50,
+      'width' : 320,
+      'params' : {}
+    };
+  </script>
+  <script type="text/javascript" src="//www.highperformanceformat.com/0d8a83165fecf6fd8bc6f483df0948aa/invoke.js"></script>
+</div>
